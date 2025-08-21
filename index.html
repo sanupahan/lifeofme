@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LifeOfMe</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Roboto+Mono:wght@300;500&display=swap');
+:root{
+--bg:#000; --fg:#0ff; --dim:#0aa; --panel:#010101; --radius:12px; --speed:250ms; --shadow:0 0 20px rgba(0,255,255,.3);
+}
+*{box-sizing:border-box;}
+body{margin:0; background:var(--bg); color:var(--fg); font-family:'Roboto Mono', monospace;}
+.container{max-width:900px; margin:0 auto; padding:20px;}
+.grain{position:fixed; inset:0; pointer-events:none; opacity:.05; background-image:radial-gradient(circle,#0ff2 0,transparent 50%);} 
+header{display:flex; justify-content:center; margin:20px 0;}
+.logo{font-family:'Orbitron',sans-serif;font-weight:700;font-size:48px; letter-spacing:2px; text-transform:uppercase; color:var(--fg); animation:typewriter 2.5s steps(20), blink 1s step-end infinite; overflow:hidden; border-right:.15em solid var(--fg); white-space:nowrap;}
+@keyframes typewriter{from{width:0}to{width:100%}} @keyframes blink{50%{border-color:transparent}} 
+.panel{border:1px solid var(--fg); border-radius:var(--radius); background:var(--panel); padding:20px; margin-bottom:20px; box-shadow:var(--shadow); transition:transform var(--speed);} .panel:hover{transform:translateY(-3px);}
+input, textarea, select{width:100%; padding:12px; margin-top:10px; border-radius:8px; border:1px solid var(--fg); background:#010101; color:var(--fg); outline:none; font-family:'Roboto Mono', monospace;} input:focus, textarea:focus, select:focus{border-color:#0ff; box-shadow:0 0 10px rgba(0,255,255,.2);} 
+.btn{all:unset; cursor:pointer; display:inline-block; padding:10px 16px; border-radius:999px; border:1px solid var(--fg); font-weight:600; text-align:center; transition:transform var(--speed), background var(--speed), color var(--speed); margin-top:10px;} .btn:hover{background:var(--fg); color:var(--bg); transform:translateY(-2px);} 
+.entries{display:grid; gap:14px; max-height:60vh; overflow-y:auto; padding-right:6px;} .entry{border:1px solid var(--fg); border-radius:var(--radius); padding:16px; background:#010101; position:relative; overflow:hidden;} .entry h4{margin:0 0 6px; font-family:'Orbitron', sans-serif;} .entry time{color:var(--dim); font-size:12px; font-family:'Roboto Mono', monospace;} .entry p{white-space:pre-wrap; line-height:1.5;} .audio-player{margin-top:8px; width:100%; outline:none; background:#000; border:1px solid #0ff; border-radius:8px;}
+</style>
+</head>
+<body>
+<div class="grain"></div>
+<div class="container">
+<header><div class="logo">LifeOfMe</div></header>
+<section id="loginSection" class="panel">
+<h3>Login</h3>
+<input id="username" placeholder="Username">
+<input id="password" type="password" placeholder="Password">
+<button id="loginBtn" class="btn">Sign In</button>
+<p id="loginMsg" style="color:#f55; margin-top:8px;"></p>
+</section>
+<main id="app" style="display:none">
+<section class="panel">
+<h3>New Entry</h3>
+<input id="titleInput" placeholder="Title (optional)">
+<textarea id="textInput" placeholder="Write your thoughts..."></textarea>
+<select id="moodSelect">
+<option value="">Select Mood</option>
+<option>😊 Happy</option>
+<option>😢 Sad</option>
+<option>😡 Angry</option>
+<option>😎 Cool</option>
+<option>😴 Sleepy</option>
+</select>
+<button id="recordBtn" class="btn">Start Recording</button>
+<span id="recordStatus" style="margin-left:12px;color:#0f0">Idle</span>
+<button id="saveBtn" class="btn">Save Entry</button>
+</section>
+<section class="panel">
+<h3>Entries</h3>
+<div id="entries" class="entries"></div>
+</section>
+</main>
+</div>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.4/firebase-app.js';
+import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot, deleteDoc, doc } from 'https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js';
+import { getStorage, ref as sRef, uploadBytes, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.4/firebase-storage.js';
+const firebaseConfig={apiKey:"AIzaSyCrtL2x8he7-d1zDexDZQYZqHmdGd6juvA",authDomain:"lifeofme-2008.firebaseapp.com",projectId:"lifeofme-2008",storageBucket:"lifeofme-2008.firebasestorage.app",messagingSenderId:"491482952512",appId:"1:491482952512:web:282548cd245d3c501300a5",measurementId:"G-6JE10CGJJX"};
+const appFirebase=initializeApp(firebaseConfig); const db=getFirestore(appFirebase); const storage=getStorage(appFirebase);
+const users={pahan:'sanu@0225',sanuthi:'pahan@0321'};
+const loginBtn=document.getElementById('loginBtn');
+const usernameInput=document.getElementById('username');
+const passwordInput=document.getElementById('password');
+const loginMsg=document.getElementById('loginMsg');
+const loginSection=document.getElementById('loginSection');
+const appEl=document.getElementById('app');
+let currentUser='';
+loginBtn.addEventListener('click',()=>{const user=usernameInput.value.trim();const pass=passwordInput.value;if(users[user]&&users[user]===pass){currentUser=user;loginSection.style.display='none';appEl.style.display='block';loginMsg.textContent='';subscribeEntries();}else{loginMsg.textContent='Invalid username or password'}});
+const titleInput=document.getElementById('titleInput');
+const textInput=document.getElementById('textInput');
+const moodSelect=document.getElementById('moodSelect');
+const saveBtn=document.getElementById('saveBtn');
+const entriesEl=document.getElementById('entries');
+const recordBtn=document.getElementById('recordBtn');
+const recordStatus=document.getElementById('recordStatus');
+let mediaRecorder=null; let audioChunks=[]; let audioBlob=null;
+recordBtn.addEventListener('click',async()=>{
+if(!mediaRecorder||mediaRecorder.state==='inactive'){
+const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+mediaRecorder=new MediaRecorder(stream);
+audioChunks=[];
+mediaRecorder.ondataavailable=e=>{audioChunks.push(e.data);};
+mediaRecorder.onstop=()=>{audioBlob=new Blob(audioChunks,{type:'audio/webm'}); recordStatus.textContent='Recorded';};
+mediaRecorder.start(); recordStatus.textContent='Recording...'; recordBtn.textContent='Stop Recording';
+}else if(mediaRecorder.state==='recording'){mediaRecorder.stop(); recordBtn.textContent='Start Recording';}
+});
+saveBtn.addEventListener('click',async()=>{
+if(!currentUser) return;
+const title=titleInput.value.trim(); const text=textInput.value.trim(); const mood=moodSelect.value;
+let audioURL=null, audioPath=null;
+if(audioBlob){const path=`audio/${currentUser}/${Date.now()}.webm`; const ref=sRef(storage,path); await uploadBytes(ref,audioBlob); audioURL=await getDownloadURL(ref); audioPath=path; audioBlob=null; recordStatus.textContent='Idle';}
+if(!text&&!audioURL) return;
+await addDoc(collection(db,'entries'),{uid:currentUser,title,text,mood,audioURL,audioPath,createdAt:serverTimestamp()});
+titleInput.value=''; textInput.value=''; moodSelect.value='';
+});
+let unsub=null; function subscribeEntries(){if(unsub) unsub(); unsub=onSnapshot(collection(db,'entries'),snap=>{
+const items=[]; snap.forEach(docu=>{const data=docu.data(); if(data.uid===currentUser) items.push({id:docu.id,...data});}); renderEntries(items);
+});}
+function renderEntries(list){entriesEl.innerHTML=''; list.sort((a,b)=>b.createdAt?.seconds - a.createdAt?.seconds);
+for(const e of list){const card=document.createElement('div'); card.className='entry'; card.innerHTML=`<h4>${e.title||'Untitled'} ${e.mood||''}</h4><time>${e.createdAt?.toDate?.().toLocaleString()||''}</time><p>${e.text||''}</p>${e.audioURL?`<audio class='audio-player' src='${e.audioURL}' controls></audio>`:''}<button style='margin-top:6px;' onclick='deleteEntry("${e.id}","${e.audioPath||''}")'>Delete</button>`; entriesEl.appendChild(card);}}
+window.deleteEntry=async(id,path)=>{if(confirm('Delete this entry?')){await deleteDoc(doc(db,'entries',id)); if(path){try{await deleteObject(sRef(storage,path));}catch{}}}};
+</script>
+</body>
+</html>
